@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Synology packages use Docker Bridge 0.4.2. Docker exports with OCI metadata are converted to
+  classic Docker archives for DSM Container Manager.
+
 ## [2.0.4] - 2026-11-20
 
 ### Fixed
