@@ -2,10 +2,8 @@
 
 # The jar is the same for every platform: build it once, natively, instead of again under arm64
 # emulation (which took 16 minutes per release).
-# The JDK must be the toolchain version in build.gradle.kts (Java 21): Gradle does not download one,
-# so another major fails the build. renovate.json keeps these images on their major for that reason;
-# move build.gradle.kts, this file and packaging/Dockerfile.runtime together.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:21-jdk@sha256:8ad118b146aa92da815b576441acd6b42b38236797ad0b6edc8c200b85bb0734 AS build
+# Keep the build and runtime images on the same LTS as packaging/Dockerfile.runtime.
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS build
 WORKDIR /src
 COPY gradle gradle
 COPY gradlew gradlew
@@ -14,8 +12,7 @@ RUN ./gradlew --no-daemon --version > /dev/null
 COPY src src
 RUN ./gradlew --no-daemon bootJar -x test && cp build/libs/*.jar /src/app.jar
 
-# The amd64 manifest has the Java4Shell fix (21.0.13.1+2); the older arm64 build is unaffected.
-FROM eclipse-temurin:21-jre@sha256:d77e090ae1f6970c047b443c6f0a6c1358b0426d44432bb5a7753408cd43de0d
+FROM eclipse-temurin:25-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \

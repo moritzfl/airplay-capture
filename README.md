@@ -270,7 +270,7 @@ implemented, and **one sender at a time** can stream. Record only content you ar
 
 | Layer | Technology |
 | --- | --- |
-| Runtime | Java 21, Spring Boot 4.2 |
+| Runtime | Java 21+, Spring Boot 4.2 |
 | UI | Vaadin 25 (server-side, dark Lumo theme), server push |
 | Receiver | plain Java: RTSP/RTP, RSA-OAEP + AES-128-CBC, mDNS via JmDNS |
 | Capture | lossless ALAC frames muxed into CAF, no native code |
@@ -357,7 +357,8 @@ does not offer an integration API; its `/api/` routes serve media to the web UI.
 
 ### Development
 
-Building from source needs **JDK 21**; on Windows use `gradlew.bat` instead of `./gradlew`.
+Building from source needs **JDK 21 or newer**; on Windows use `gradlew.bat` instead of `./gradlew`.
+Gradle targets Java 21 even when building with a newer JDK.
 
 ```bash
 ./gradlew bootRun             # build and run from source, http://localhost:8080/app/
@@ -376,10 +377,10 @@ audio, DMAP metadata and artwork — and verifies the exported file with ffprobe
 
 `renovate.json` configures dependency update PRs for Gradle, the Gradle wrapper, Docker images,
 GitHub Actions and the Prettier tools. Renovate's GitHub App must be installed for this repository;
-the config alone does not run it. Major updates of the `eclipse-temurin` images are switched off:
-the build image must match the Java toolchain in `build.gradle.kts`, so a new Java version is
-raised by hand in both places. The SPK framework commit pinned in the release workflow is updated
-manually when a new framework version is verified.
+the config alone does not run it. Renovate updates the pinned Temurin image digests within the
+current Java major. When a new LTS is available, update the Temurin images in `Dockerfile` and
+`packaging/Dockerfile.runtime` together. The SPK framework commit pinned in the release workflow is
+updated manually when a new framework version is verified.
 
 Shared IntelliJ run configurations live in `.run/`: **AirPlay Capture (Spring Boot)**, **(Java)** and
 **(bootRun)**. All three need the Gradle build, which copies the Vaadin client bundle into the
@@ -390,15 +391,16 @@ conversion queue by hand.
 
 ### Releases (GitHub Actions)
 
-**CI** runs the full test suite on every push to `main` and on pull requests, and builds the Docker
-image and the Synology runtime image without publishing them, so a broken image fails before a
-release is tagged (`.github/workflows/ci.yml`).
+**CI** tests Java 21 and the Temurin version pinned in the Dockerfiles on every push to `main`
+and on pull requests. It also builds the Docker and Synology runtime images without publishing
+them (`.github/workflows/ci.yml`).
 
 **Pushing a tag `X.Y.Z`** (for example `1.0.0`, without a `v` prefix) starts the release workflow
 (`.github/workflows/release.yml`):
 
 1. Checks that `CHANGELOG.md` has a section for the version, and stops otherwise.
-2. Runs the tests again.
+2. Checks that the container images use the latest Java LTS listed by Adoptium, then runs the
+   tests on both JDKs again.
 3. Builds and pushes Docker images for **linux/amd64 and linux/arm64** to
    `ghcr.io/moritzfl/airplay-capture` with tags `X.Y.Z` and `X.Y`. The `latest` tag only moves when
    the new tag is the highest version tag, so releasing an older patch does not move it backwards.

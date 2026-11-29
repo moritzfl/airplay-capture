@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Docker images and Synology packages now ship with Eclipse Temurin 25 LTS. The standalone jar
+  still runs on Java 21 or newer.
 - Synology packages use Docker Bridge 0.4.2. Docker exports with OCI metadata are converted to
   classic Docker archives for DSM Container Manager.
 

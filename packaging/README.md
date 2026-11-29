@@ -13,7 +13,7 @@ itself stays usable outside Synology with `docker run`.
 
 ## Build
 
-Requirements: JDK 21, Docker with buildx, Node.js 22, and a checkout of
+Requirements: JDK 21 or newer, Docker with buildx, Node.js 22, and a checkout of
 `synology-docker-bridge` next to this repository. Run from the repository root:
 
 ```sh

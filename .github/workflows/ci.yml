@@ -5,12 +5,55 @@ on:
     branches: [main]
   pull_request:
   workflow_call:
+    outputs:
+      java-lts:
+        description: Java LTS version used by the container images
+        value: ${{ jobs.java.outputs.lts }}
 
 permissions:
   contents: read
 
 jobs:
+  java:
+    runs-on: ubuntu-latest
+    outputs:
+      lts: ${{ steps.version.outputs.lts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Read the Java LTS version from the Dockerfile
+        id: version
+        run: |
+          lts=$(sed -nE 's/^FROM eclipse-temurin:([0-9]+)-jre@sha256:.*/\1/p' Dockerfile)
+          if [[ ! "$lts" =~ ^[0-9]+$ ]] ||
+             ! grep -qE "^FROM .*eclipse-temurin:${lts}-jdk@sha256:" Dockerfile ||
+             ! grep -qF "FROM eclipse-temurin:${lts}-jre-alpine@sha256:" packaging/Dockerfile.runtime; then
+            echo "The pinned Temurin images in both Dockerfiles must use the same Java major." >&2
+            exit 1
+          fi
+          echo "lts=$lts" >> "$GITHUB_OUTPUT"
+
+      - name: Require the newest Java LTS for releases
+        if: github.ref_type == 'tag'
+        env:
+          JAVA_LTS: ${{ steps.version.outputs.lts }}
+        shell: bash
+        run: |
+          latest=$(curl -fsSL --retry 3 --max-time 20 https://api.adoptium.net/v3/info/available_releases |
+            jq -er '.most_recent_lts | numbers')
+          if [[ "$JAVA_LTS" != "$latest" ]]; then
+            echo "Releases require Temurin $latest (latest LTS). Update both Dockerfiles from Temurin $JAVA_LTS." >&2
+            exit 1
+          fi
+
   test:
+    needs: java
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['21', '${{ needs.java.outputs.lts }}']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -20,7 +63,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: ${{ matrix.java }}
           check-latest: true
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
@@ -51,11 +94,13 @@ jobs:
           ffmpeg -hide_banner -version | head -1
 
       - name: Set up Node.js (prettier-java formatting check)
+        if: matrix.java == '21'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 26
 
       - name: Check formatting
+        if: matrix.java == '21'
         run: ./gradlew spotlessCheck
 
       # The tests need no web client bundle; building it would add ~15 s to every run.
@@ -66,6 +111,7 @@ jobs:
   # catches a base image the Gradle toolchain cannot use, or a package that is gone, in the pull
   # request instead of in a release that has already been tagged.
   images:
+    needs: java
     # The release workflow calls this workflow and builds the same images right after it.
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest

@@ -11,7 +11,7 @@
       "minimumReleaseAge": "3 days"
     },
     {
-      "description": "The Docker JDK must match the Gradle toolchain. Raise the Java major together in both Dockerfiles and the Gradle toolchain.",
+      "description": "Only move the Temurin images to a new major when it is an LTS, and update both Dockerfiles together.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["eclipse-temurin"],
       "matchUpdateTypes": ["major"],

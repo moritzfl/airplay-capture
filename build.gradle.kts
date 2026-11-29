@@ -14,10 +14,17 @@ repositories {
     mavenCentral()
 }
 
+val minimumJava = 21
+
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        // Build and test with the JDK running Gradle, or use an installed JDK 21 if it is older.
+        languageVersion = JavaLanguageVersion.of(maxOf(minimumJava, JavaVersion.current().majorVersion.toInt()))
     }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release = minimumJava
 }
 
 dependencies {
