@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "de.moritzf"
-version = "2.0.5"
+version = "2.0.6-SNAPSHOT"
 
 repositories {
     if (gradle.startParameter.writeDependencyVerifications.isNotEmpty()) {
