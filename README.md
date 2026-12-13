@@ -379,8 +379,9 @@ audio, DMAP metadata and artwork — and verifies the exported file with ffprobe
 GitHub Actions and the Prettier tools. Renovate's GitHub App must be installed for this repository;
 the config alone does not run it. Renovate updates the pinned Temurin image digests within the
 current Java major. When a new LTS is available, update the Temurin images in `Dockerfile` and
-`packaging/Dockerfile.runtime` together. The SPK framework commit pinned in the release workflow is
-updated manually when a new framework version is verified.
+`packaging/Dockerfile.runtime` together. Renovate also watches Synology Docker Bridge releases and
+proposes the matching commit SHA and version comment in `.github/workflows/release.yml`. Keep
+`ref: <commit SHA> # <version>` directly below `repository:` so Renovate can find the pin.
 
 Shared IntelliJ run configurations live in `.run/`: **AirPlay Capture (Spring Boot)**, **(Java)** and
 **(bootRun)**. All three need the Gradle build, which copies the Vaadin client bundle into the
