@@ -91,6 +91,7 @@ public class LibraryView extends VerticalLayout {
     private final Span groupCount = new Span();
     private final Span totalSize = new Span();
     private final Map<String, LibraryGroups.Take> takeInfo = new HashMap<>();
+    private final Map<Badge, String> progressBadges = new HashMap<>();
     private final Set<String> expandedGroups = new HashSet<>();
     private final Set<String> expandedCards = new HashSet<>();
 
@@ -144,21 +145,6 @@ public class LibraryView extends VerticalLayout {
                         return;
                     }
                     openAudiobookDialog(group.get());
-                }
-
-                @Override
-                public boolean replaced(AudiobookJobs.Job job) {
-                    if (job.resultTrackId == null) {
-                        return false;
-                    }
-                    for (LibraryGroups.Group group : LibraryGroups.groups(library.tracks())) {
-                        for (LibraryTrack track : group.tracks()) {
-                            if (job.resultTrackId.equals(track.id)) {
-                                return group.isEarlierVersion(track);
-                            }
-                        }
-                    }
-                    return false;
                 }
             }
         );
@@ -942,15 +928,10 @@ public class LibraryView extends VerticalLayout {
             boolean active = job.filter(AudiobookJobs.Job::active).isPresent();
             if (active) {
                 AudiobookJobs.Job current = job.get();
-                Badge converting = badge(
-                    current.status() == AudiobookJobs.State.QUEUED
-                        ? "queued"
-                        : Math.round(current.progress * 100) + "%",
-                    BadgeVariant.WARNING
-                );
-                converting
-                    .getElement()
-                    .setAttribute("title", current.step == null ? "Converting" : current.step);
+                Badge converting = badge("", BadgeVariant.WARNING);
+                updateBadge(converting, current);
+                converting.addAttachListener(event -> progressBadges.put(converting, current.id));
+                converting.addDetachListener(event -> progressBadges.remove(converting));
                 actions.add(converting);
             } else {
                 job.filter(finished -> finished.status() == AudiobookJobs.State.FAILED).ifPresent(
@@ -1138,9 +1119,17 @@ public class LibraryView extends VerticalLayout {
         }
     }
 
+    private static void updateBadge(Badge badge, AudiobookJobs.Job job) {
+        badge.setText(
+            job.status() == AudiobookJobs.State.QUEUED
+                ? "queued"
+                : Math.round(job.progress * 100) + "%"
+        );
+        badge.getElement().setAttribute("title", job.step == null ? "Converting" : job.step);
+    }
+
     private void refresh(boolean force) {
         refreshNow();
-        queuePanel.refresh();
         refreshGrid(force);
     }
 
@@ -1228,9 +1217,23 @@ public class LibraryView extends VerticalLayout {
         String query = rawQuery.toLowerCase(Locale.ROOT);
 
         takeInfo.clear();
+        Map<String, AudiobookQueuePanel.Result> results = new HashMap<>();
         List<Row> roots = new ArrayList<>();
         Map<Row, List<Row>> children = new HashMap<>();
         for (LibraryGroups.Group group : LibraryGroups.groups(tracks)) {
+            LibraryTrack current = group.m4b().orElse(null);
+            for (LibraryTrack track : group.tracks()) {
+                if (track.chapterCount != null) {
+                    results.put(
+                        track.id,
+                        library.fileSize(track, "m4b") == 0
+                            ? AudiobookQueuePanel.Result.UNAVAILABLE
+                            : current == track
+                              ? AudiobookQueuePanel.Result.CURRENT
+                              : AudiobookQueuePanel.Result.REPLACED
+                    );
+                }
+            }
             for (List<LibraryTrack> takeList : LibraryGroups.takes(group.tracks()).values()) {
                 for (int i = 0; i < takeList.size(); i++) {
                     takeInfo.put(
@@ -1263,12 +1266,7 @@ public class LibraryView extends VerticalLayout {
             List<LibraryTrack> visibleTracks = groupMatches ? group.tracks() : matchedTracks;
             List<Row> rows = new ArrayList<>();
             for (LibraryTrack track : visibleTracks) {
-                if (
-                    group
-                        .m4b()
-                        .map(current -> current == track)
-                        .orElse(false)
-                ) {
+                if (current == track) {
                     continue; // the group header already offers the current .m4b
                 }
                 rows.add(new Row("t" + track.id, group, track));
@@ -1276,6 +1274,7 @@ public class LibraryView extends VerticalLayout {
             children.put(root, rows);
         }
 
+        queuePanel.refresh(results);
         int visibleTracks = 0;
         for (Row root : roots) {
             if (root.groupRow()) {
@@ -1338,6 +1337,10 @@ public class LibraryView extends VerticalLayout {
                 grid.expand(expand);
             }
             renderCards(roots, children, !query.isBlank());
+        } else {
+            progressBadges.forEach((badge, id) ->
+                audiobookJobs.find(id).ifPresent(job -> updateBadge(badge, job))
+            );
         }
     }
 
@@ -1386,10 +1389,10 @@ public class LibraryView extends VerticalLayout {
             if (!rows.isEmpty()) {
                 Div childList = new Div();
                 childList.addClassName("card-children");
-                for (Row child : rows) {
-                    childList.add(trackCard(child));
-                }
                 boolean expanded = autoExpand || expandedCards.contains(root.group().key());
+                if (expanded) {
+                    rows.forEach(child -> childList.add(trackCard(child)));
+                }
                 childList.setVisible(expanded);
                 Button toggle = new Button(
                     expanded ? "Hide recordings" : "Show " + rows.size() + " recordings"
@@ -1404,6 +1407,9 @@ public class LibraryView extends VerticalLayout {
                     boolean open = !childList.isVisible();
                     childList.setVisible(open);
                     if (open) {
+                        if (childList.getComponentCount() == 0) {
+                            rows.forEach(child -> childList.add(trackCard(child)));
+                        }
                         expandedCards.add(root.group().key());
                     } else {
                         expandedCards.remove(root.group().key());
@@ -1556,16 +1562,16 @@ public class LibraryView extends VerticalLayout {
             .append(track.bookId)
             .append('|')
             .append(track.files);
-        if (row.group() != null) {
+        if (row.group() != null && !inGroup(row)) {
             signature.append('|').append(jobSignature(row.group().key()));
         }
     }
 
-    /** Queue state of a group, so the grid redraws when a conversion starts, advances or ends. */
+    /** Progress ticks update attached badges in place, keeping the grid and open menus intact. */
     private String jobSignature(String groupKey) {
         return audiobookJobs
             .latest(groupKey)
-            .map(job -> job.state + "|" + Math.round(job.progress * 100) + "|" + job.error)
+            .map(job -> job.id + "|" + job.state + "|" + job.error)
             .orElse("none");
     }
 

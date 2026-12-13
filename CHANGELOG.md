@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and offers a download when the browser cannot play a file.
 - ZIP links show how many recordings are included when a format is missing. If the count
   changes before download, the library must be refreshed.
+- Removed or unavailable audiobooks no longer count as ready or show broken queue links.
+  Conversion progress updates in place so the library keeps focus and open menus.
 
 ## [2.0.5] - 2026-11-29
 

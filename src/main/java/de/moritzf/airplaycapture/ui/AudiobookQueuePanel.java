@@ -7,12 +7,13 @@ import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
-import com.vaadin.flow.dom.Element;
 import de.moritzf.airplaycapture.recording.AudiobookJobs;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Persistent list of audiobook conversions: what is queued, what is running and how far it is,
@@ -29,11 +30,17 @@ final class AudiobookQueuePanel extends Div {
 
         /** Opens the conversion dialog again for the recordings of a failed or cancelled job. */
         void retry(AudiobookJobs.Job job);
-
-        /** True when a finished build was replaced by a newer build of the same book. */
-        boolean replaced(AudiobookJobs.Job job);
     }
 
+    enum Result {
+        CURRENT,
+        REPLACED,
+        UNAVAILABLE,
+        REMOVED,
+    }
+
+    private Map<String, Result> results = Map.of();
+    private Consumer<AudiobookJobs.Job> updateProgress;
     private final AudiobookJobs jobs;
     private final Reveal reveal;
     private final Div list = new Div();
@@ -84,15 +91,28 @@ final class AudiobookQueuePanel extends Div {
         list.addClassName("queue-list");
         list.getElement().setAttribute("role", "list");
         add(head, list);
+    }
+
+    void refresh(Map<String, Result> results) {
+        this.results = results;
         refresh();
     }
 
-    /** Rebuilds the panel only when a visible value changed. */
-    void refresh() {
+    private Result result(AudiobookJobs.Job job) {
+        return job.resultTrackId == null
+            ? Result.REMOVED
+            : results.getOrDefault(job.resultTrackId, Result.REMOVED);
+    }
+
+    private void refresh() {
         List<AudiobookJobs.Job> all = inQueueOrder(jobs.jobs());
         String next = signature(all);
         setVisible(!all.isEmpty());
         if (next.equals(signature)) {
+            // The serial queue has at most one running job, always the first row.
+            if (updateProgress != null) {
+                updateProgress.accept(all.getFirst());
+            }
             return;
         }
         signature = next;
@@ -109,6 +129,7 @@ final class AudiobookQueuePanel extends Div {
         list.setVisible(expanded);
         getElement().getClassList().set("collapsed", !expanded);
         list.removeAll();
+        updateProgress = null;
         if (!expanded) {
             return;
         }
@@ -185,11 +206,11 @@ final class AudiobookQueuePanel extends Div {
                 .append('|')
                 .append(job.state)
                 .append('|')
-                .append(job.step)
-                .append('|')
-                .append(String.format(Locale.ROOT, "%.3f", job.progress))
+                .append(job.status() == AudiobookJobs.State.RUNNING ? "" : job.step)
                 .append('|')
                 .append(job.resultTrackId)
+                .append('|')
+                .append(result(job))
                 .append('|')
                 .append(job.error)
                 .append(';');
@@ -197,11 +218,27 @@ final class AudiobookQueuePanel extends Div {
         return builder.toString();
     }
 
-    private static String summary(List<AudiobookJobs.Job> all) {
+    private String summary(List<AudiobookJobs.Job> all) {
+        List<Result> finished = all
+            .stream()
+            .filter(job -> job.status() == AudiobookJobs.State.DONE)
+            .map(this::result)
+            .toList();
+        long ready = finished
+            .stream()
+            .filter(r -> r == Result.CURRENT)
+            .count();
+        long replaced = finished
+            .stream()
+            .filter(r -> r == Result.REPLACED)
+            .count();
+        long unavailable = finished.size() - ready - replaced;
         return join(
             count(all, AudiobookJobs.State.RUNNING, "converting"),
             count(all, AudiobookJobs.State.QUEUED, "waiting"),
-            count(all, AudiobookJobs.State.DONE, "ready"),
+            ready == 0 ? "" : ready + " ready",
+            replaced == 0 ? "" : replaced + " replaced",
+            unavailable == 0 ? "" : unavailable + " unavailable",
             count(all, AudiobookJobs.State.FAILED, "failed"),
             count(all, AudiobookJobs.State.CANCELLED, "cancelled")
         );
@@ -224,8 +261,6 @@ final class AudiobookQueuePanel extends Div {
         row.setId(jobAnchor(job.id));
         row.addClassName("queue-row");
         if (System.currentTimeMillis() - job.createdAtEpochMs < FRESH_MS) {
-            // The row is rebuilt on every progress tick, so the highlight is derived from the
-            // job age instead of a one-off animation that a re-render would drop.
             row.addClassName("queue-fresh");
         }
         row.addClassName("queue-" + job.status().name().toLowerCase(Locale.ROOT));
@@ -239,11 +274,17 @@ final class AudiobookQueuePanel extends Div {
         Span title = new Span(job.title);
         title.addClassName("queue-book");
         titleLine.add(title);
-        boolean replaced = job.status() == AudiobookJobs.State.DONE && reveal.replaced(job);
-        Span state = new Span(replaced ? "Replaced" : stateLabel(job));
+        Result result = result(job);
+        boolean replaced = result == Result.REPLACED;
+        boolean missing =
+            job.status() == AudiobookJobs.State.DONE &&
+            (result == Result.REMOVED || result == Result.UNAVAILABLE);
+        Span state = new Span(stateLabel(job));
         state.addClassName("queue-state");
         state.addClassName(
-            replaced ? "state-cancelled" : "state-" + job.status().name().toLowerCase(Locale.ROOT)
+            replaced || missing
+                ? "state-cancelled"
+                : "state-" + job.status().name().toLowerCase(Locale.ROOT)
         );
         if (replaced) {
             state
@@ -255,7 +296,7 @@ final class AudiobookQueuePanel extends Div {
 
         Span meta = new Span(metaLine(job));
         meta.addClassName("queue-meta");
-        meta.getElement().setAttribute("title", job.step == null ? "" : job.step);
+        meta.getElement().setAttribute("title", missing || job.step == null ? "" : job.step);
         body.add(meta);
 
         if (
@@ -274,8 +315,33 @@ final class AudiobookQueuePanel extends Div {
                 cancel.addThemeVariants(ButtonVariant.LUMO_SMALL, ButtonVariant.LUMO_TERTIARY);
                 cancel.addClassName("queue-cancel");
                 cancel.getElement().setAttribute("aria-label", "Cancel conversion of " + job.title);
-                cancel.setEnabled(!"Cancelling…".equals(job.step));
                 actions.add(cancel);
+                Div track = new Div();
+                track.addClassName("queue-progress");
+                track.getElement().setAttribute("role", "progressbar");
+                track.getElement().setAttribute("aria-label", "Converting " + job.title);
+                Div bar = new Div();
+                bar.addClassName("queue-progress-bar");
+                track.add(bar);
+                row.add(body, actions, track);
+                updateProgress = current -> {
+                    state.setText(stateLabel(current));
+                    meta.setText(metaLine(current));
+                    meta.getElement().setAttribute(
+                        "title",
+                        current.step == null ? "" : current.step
+                    );
+                    cancel.setEnabled(!"Cancelling…".equals(current.step));
+                    track
+                        .getElement()
+                        .setAttribute(
+                            "aria-valuenow",
+                            String.valueOf(Math.round(current.progress * 100))
+                        );
+                    bar.getStyle().set("width", percent(current.progress));
+                };
+                updateProgress.accept(job);
+                return row;
             }
             case QUEUED -> {
                 Button cancel = new Button("Cancel", event -> {
@@ -288,6 +354,10 @@ final class AudiobookQueuePanel extends Div {
                 actions.add(cancel);
             }
             case DONE -> {
+                if (missing) {
+                    actions.add(dismiss(job));
+                    break;
+                }
                 if (replaced) {
                     row.addClassName("queue-replaced");
                 }
@@ -324,22 +394,6 @@ final class AudiobookQueuePanel extends Div {
         }
 
         row.add(body, actions);
-        if (job.status() == AudiobookJobs.State.RUNNING) {
-            Div track = new Div();
-            track.addClassName("queue-progress");
-            track.getElement().setAttribute("role", "progressbar");
-            track.getElement().setAttribute("aria-valuemin", "0");
-            track.getElement().setAttribute("aria-valuemax", "100");
-            track
-                .getElement()
-                .setAttribute("aria-valuenow", String.valueOf(Math.round(job.progress * 100)));
-            track.getElement().setAttribute("aria-label", "Converting " + job.title);
-            Div bar = new Div();
-            bar.addClassName("queue-progress-bar");
-            bar.getStyle().set("width", percent(job.progress));
-            track.add(bar);
-            row.add(track);
-        }
         return row;
     }
 
@@ -387,11 +441,16 @@ final class AudiobookQueuePanel extends Div {
         return "app-job-" + jobId;
     }
 
-    private static String stateLabel(AudiobookJobs.Job job) {
+    private String stateLabel(AudiobookJobs.Job job) {
         return switch (job.status()) {
             case QUEUED -> "Queued";
             case RUNNING -> Math.round(job.progress * 100) + "%";
-            case DONE -> "Done";
+            case DONE -> switch (result(job)) {
+                case CURRENT -> "Done";
+                case REPLACED -> "Replaced";
+                case REMOVED -> "File removed";
+                case UNAVAILABLE -> "File unavailable";
+            };
             case FAILED -> "Failed";
             case CANCELLED -> "Cancelled";
         };
