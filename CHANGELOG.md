@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.7] - 2026-12-13
+
 ### Changed
 
 - Synology packages use Synology Docker Bridge 0.5.0. The bridge proxy runs without root
@@ -228,7 +230,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker images for linux/amd64 and linux/arm64 on `ghcr.io`.
 - Runs natively on macOS, Linux and Windows.
 
-[Unreleased]: https://github.com/moritzfl/airplay-capture/compare/2.0.6...HEAD
+[Unreleased]: https://github.com/moritzfl/airplay-capture/compare/2.0.7...HEAD
+[2.0.7]: https://github.com/moritzfl/airplay-capture/compare/2.0.6...2.0.7
 [2.0.6]: https://github.com/moritzfl/airplay-capture/compare/2.0.5...2.0.6
 [2.0.5]: https://github.com/moritzfl/airplay-capture/compare/2.0.4...2.0.5
 [2.0.4]: https://github.com/moritzfl/airplay-capture/compare/2.0.3...2.0.4
