@@ -58,7 +58,9 @@ folder and your recordings.
 
 ### Docker
 
-Requires Docker with Compose. The web UI is published on **port 8080**:
+For a source build, use Docker with Compose. Both Compose variants store recordings and settings
+in `./data`. On Linux, create this directory before first start and make sure the container user
+(UID 10001) can write to it. The web UI is published on **port 8080**:
 
 ```bash
 docker compose up -d --build
@@ -73,19 +75,20 @@ docker compose -f docker-compose.host.yml up -d --build
 ```
 
 On Docker Desktop for macOS, host networking is an opt-in beta and mDNS is unreliable — run the
-[jar](#macos-linux-and-windows) there instead and use Docker for browsing the library. Files are
-written to `./data`.
+[jar](#macos-linux-and-windows) there instead and use Docker for browsing the library.
 
 **Prebuilt images** (linux/amd64 and linux/arm64) are published to `ghcr.io` on every release, so you
 don't have to build from source:
 
 ```bash
-docker run -d --name airplay-capture --network host -v "$PWD/data:/data" \
+docker run -d --name airplay-capture --network host -v airplay-capture-data:/data \
   ghcr.io/moritzfl/airplay-capture:latest
 ```
 
-Use `--network host` on Linux to receive AirPlay; use `-e SERVER_ADDRESS=0.0.0.0 -p 127.0.0.1:8080:8080` instead if you only want the
-web UI.
+Open `http://localhost:8080/app/` on the Docker host. This command uses a persistent Docker
+volume named `airplay-capture-data`. To reuse a Compose library, use `-v "$PWD/data:/data"` instead.
+Use `--network host` on Linux to receive AirPlay; replace it with
+`-e SERVER_ADDRESS=0.0.0.0 -p 127.0.0.1:8080:8080` if you only want the web UI.
 
 ### macOS, Linux and Windows
 
