@@ -824,13 +824,6 @@ public final class AudiobookCreator {
             );
         }
 
-        try {
-            checkSources(analysis.originals);
-        } catch (IOException e) {
-            Files.deleteIfExists(output);
-            throw e;
-        }
-
         // A rebuild joins the existing book instead of splitting it into a second group; the new
         // file becomes the current download and the old one stays as an earlier version.
         String bookId = analysis.tracks
@@ -880,15 +873,25 @@ public final class AudiobookCreator {
             book.coverHash = CoverHash.of(target);
         }
 
-        // Link sources to this book so the library shows them as one group.
-        for (LibraryTrack track : analysis.tracks) {
-            track.bookId = bookId;
-            track.audiobookChapter = true;
-        }
-        if (!library.add(book)) {
-            throw new IOException(
-                "Audiobook written, but the library index could not be saved. Check storage and permissions."
-            );
+        // Check and link under the same lock as deletion, including after a long encode.
+        synchronized (library) {
+            try {
+                checkSources(analysis.originals);
+            } catch (IOException e) {
+                Files.deleteIfExists(output);
+                Files.deleteIfExists(library.coverFile(book.id, true));
+                Files.deleteIfExists(library.coverFile(book.id, false));
+                throw e;
+            }
+            for (LibraryTrack track : analysis.tracks) {
+                track.bookId = bookId;
+                track.audiobookChapter = true;
+            }
+            if (!library.add(book)) {
+                book.error =
+                    "Audiobook written, but the library index could not be saved. Check storage and permissions.";
+                throw new IOException(book.error);
+            }
         }
         Log.info(
             "audiobook",

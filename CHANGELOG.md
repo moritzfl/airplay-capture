@@ -7,17 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated the web interface to Vaadin 25.3.10 and refreshed the Temurin 25 Docker base images.
+
 ### Fixed
 
 - Recordings that start late after a storage error are kept and marked incomplete. Interrupted
-  writes preserve the raw capture for recovery. The library shows failed exports even when
-  another format or the raw CAF is available.
-- Settings keep unsaved edits after a failed write and distinguish it from a receiver restart
-  failure. Disabled audiobook thresholds no longer block saving.
+  writes preserve the raw capture for recovery. The library reports failed exports and index
+  saves even when audio is available.
 - An old delete confirmation can no longer remove a rebuilt audiobook with the same filename.
   Failed deletions stay in the library for retry, and group deletions report partial results.
-- Audiobook creation stops and names a missing source instead of silently omitting a chapter.
+- Audiobook creation stops and names missing or empty recordings instead of skipping chapters.
   Automatic assembly keeps the originals when the book is incomplete.
+- A failed settings save keeps edits available for retry. A separate message explains when
+  settings were saved but the receiver could not restart. Disabled thresholds no longer block saving.
 - Edition search uses the edited title and author. Changing the chapter plan stops preview
   playback, and a full conversion queue leaves the preview available for retry.
 - The current audiobook can be played from its group. Playback tries other available formats

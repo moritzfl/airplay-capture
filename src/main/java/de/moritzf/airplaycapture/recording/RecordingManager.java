@@ -265,6 +265,8 @@ public final class RecordingManager {
                 current = newDraft();
             }
             if (current.writer == null && !openWriter(current)) {
+                // A failed metadata-time open alone need not lose any audio.
+                current.missedStart = true;
                 return;
             }
             if (current.startRtpTime < 0) {
@@ -427,7 +429,6 @@ public final class RecordingManager {
             return true;
         } catch (IOException | RuntimeException e) {
             Log.error("recorder", "cannot create recording file: " + e.getMessage());
-            draft.missedStart = true;
             return false;
         }
     }
@@ -513,7 +514,8 @@ public final class RecordingManager {
         track.mediaKind = draft.mediaKind;
         track.status = "processing";
         track.baseName = library.uniqueBaseName(sanitize(suggestName(draft)));
-        if (draft.failed || draft.writer == null) {
+        boolean damaged = draft.failed || draft.writer == null;
+        if (damaged) {
             // A failed write or close can leave a damaged CAF. Never export or unlink it.
             track.status = "error";
             track.error =
@@ -522,12 +524,8 @@ public final class RecordingManager {
                     : "Recording interrupted. Check tmp/" +
                       draft.caf.getFileName() +
                       " for recoverable audio.";
-            library.add(track);
             Log.error("recorder", track.error);
-            ui.changed();
-            return;
-        }
-        if (draft.missedStart) {
+        } else if (draft.missedStart) {
             track.error = "Recording started late after a storage error.";
         }
         if (track.incomplete) {
@@ -564,7 +562,8 @@ public final class RecordingManager {
             if (settings.audiobookAutoAssemble) {
                 Book book = ensureBook(track);
                 track.bookId = book.id;
-                book.chapters.add(new BookChapter(track, draft.caf, coverPath));
+                // Keep failed chapters in the plan so an automatic build cannot omit them.
+                book.chapters.add(new BookChapter(track, damaged ? null : draft.caf, coverPath));
                 book.lastChapterAt = System.currentTimeMillis();
                 Log.info(
                     "recorder",
@@ -580,6 +579,10 @@ public final class RecordingManager {
             finalizeBookLocked("next track");
         }
         library.add(track);
+        if (damaged) {
+            ui.changed();
+            return;
+        }
         Log.info(
             "recorder",
             "saved " +
@@ -653,7 +656,12 @@ public final class RecordingManager {
                     track.error =
                         (isBlank(track.error) ? "" : track.error + " ") + warning + result.error();
                 }
-                library.save();
+                if (!library.save()) {
+                    track.error =
+                        (isBlank(track.error) ? "" : track.error + " ") +
+                        "Could not save the library index. Check storage and permissions.";
+                    return;
+                }
             }
             if (!keepForAutoBook && !files.isEmpty() && !files.containsKey("caf")) {
                 deleteQuietly(caf);
@@ -810,19 +818,29 @@ public final class RecordingManager {
         exporter.submit(() -> assembleBook(book));
     }
 
-    private void assembleBook(Book book) {
-        List<AudiobookAssembler.Chapter> chapters = new ArrayList<>();
-        List<BookChapter> usable = book.chapters;
-        for (BookChapter chapter : usable) {
+    private boolean sourcesAvailable(Book book) {
+        for (BookChapter chapter : book.chapters) {
             if (
                 chapter.caf == null ||
                 !Files.isRegularFile(chapter.caf) ||
                 !Files.isReadable(chapter.caf) ||
-                library.find(chapter.track.id).isEmpty()
+                chapter.caf.toFile().length() == 0 ||
+                library.find(chapter.track.id).orElse(null) != chapter.track
             ) {
                 bookFailed(book, "Recording unavailable: " + chapter.track.displayName());
-                return;
+                return false;
             }
+        }
+        return true;
+    }
+
+    private void assembleBook(Book book) {
+        if (!sourcesAvailable(book)) {
+            return;
+        }
+        List<AudiobookAssembler.Chapter> chapters = new ArrayList<>();
+        List<BookChapter> usable = book.chapters;
+        for (BookChapter chapter : usable) {
             String title = isBlank(chapter.track.title)
                 ? "Chapter " + (chapters.size() + 1)
                 : chapter.track.title;
@@ -940,10 +958,19 @@ public final class RecordingManager {
                 Log.warn("audiobook", "cannot copy cover: " + e.getMessage());
             }
         }
-        if (!library.add(track)) {
-            track.error = "Could not save the library index. Chapter files were kept.";
-            ui.changed();
-            return;
+        synchronized (library) {
+            // A chapter may have disappeared while ffmpeg was reading the concat list.
+            if (!sourcesAvailable(book)) {
+                deleteQuietly(output);
+                deleteQuietly(library.coverFile(track.id, true));
+                deleteQuietly(library.coverFile(track.id, false));
+                return;
+            }
+            if (!library.add(track)) {
+                track.error = "Could not save the library index. Chapter files were kept.";
+                ui.changed();
+                return;
+            }
         }
         Log.info(
             "export",

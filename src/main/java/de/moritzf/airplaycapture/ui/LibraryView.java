@@ -448,6 +448,9 @@ public class LibraryView extends VerticalLayout {
             badges.add(badge("album", BadgeVariant.CONTRAST));
         }
         if (m4b.isPresent()) {
+            if (!isBlank(m4b.get().error)) {
+                body.add(errorMessage(m4b.get().error));
+            }
             if (m4b.get().incomplete) {
                 badges.add(badge("incomplete", BadgeVariant.WARNING));
             }
@@ -686,15 +689,19 @@ public class LibraryView extends VerticalLayout {
             badges.add(status);
         }
         if (!isBlank(track.error)) {
-            Span error = new Span(track.error);
-            error.addClassName("grid-error");
-            error.getElement().setAttribute("title", track.error);
-            body.add(error);
+            body.add(errorMessage(track.error));
         }
         if (badges.getComponentCount() > 0) {
             body.add(badges);
         }
         return body;
+    }
+
+    private static Span errorMessage(String message) {
+        Span error = new Span(message);
+        error.addClassName("grid-error");
+        error.getElement().setAttribute("title", message);
+        return error;
     }
 
     private static String takeHint(LibraryGroups.Take take) {
@@ -1530,7 +1537,16 @@ public class LibraryView extends VerticalLayout {
                     row
                         .group()
                         .m4b()
-                        .map(track -> track.sizeBytes + "|" + track.files)
+                        .map(
+                            track ->
+                                track.id +
+                                "|" +
+                                track.sizeBytes +
+                                "|" +
+                                track.files +
+                                "|" +
+                                track.error
+                        )
                         .orElse("no-m4b")
                 )
                 .append('|')

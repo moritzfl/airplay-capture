@@ -14,11 +14,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class RecordingRecoveryTest {
 
-    @Test
-    void missingRawChapterStopsAutomaticAssemblyBeforeCleanup(@TempDir Path data) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = { "missing", "empty", "never started" })
+    void missingRawChapterStopsAutomaticAssemblyBeforeCleanup(
+        String failure,
+        @TempDir Path data
+    ) throws Exception {
         AppDirs dirs = new AppDirs(data);
         dirs.createDirectories();
         Settings settings = new Settings();
@@ -43,6 +49,9 @@ class RecordingRecoveryTest {
         try {
             recorder.onStreamConfigured(config);
             for (int i = 1; i <= 2; i++) {
+                if (i == 2 && failure.equals("never started")) {
+                    Files.move(dirs.tmpDir(), data.resolve("offline"));
+                }
                 recorder.onMetadata(
                     new TrackMetadata("Part " + i, "Author", "Book", "Audiobook", i, null, 8)
                 );
@@ -55,7 +64,12 @@ class RecordingRecoveryTest {
                 .filter(t -> t.trackNumber == 2)
                 .findFirst()
                 .orElseThrow();
-            Files.delete(dirs.tmpDir().resolve(missing.id + ".caf"));
+            Path file = dirs.tmpDir().resolve(missing.id + ".caf");
+            switch (failure) {
+                case "missing" -> Files.delete(file);
+                case "empty" -> Files.write(file, new byte[0]);
+                case "never started" -> Files.move(data.resolve("offline"), dirs.tmpDir());
+            }
         } finally {
             recorder.shutdown();
         }
