@@ -83,13 +83,10 @@ public class TrackController {
         @RequestParam(value = "download", required = false) String download
     ) {
         Optional<LibraryTrack> track = library.find(id);
-        if (track.isEmpty()) {
+        if (track.isEmpty() || library.fileSize(track.get(), format) == 0) {
             return ResponseEntity.notFound().build();
         }
         Path path = library.file(track.get(), format);
-        if (path == null || !Files.isRegularFile(path)) {
-            return ResponseEntity.notFound().build();
-        }
         String contentType = switch (format) {
             case "mp3" -> "audio/mpeg";
             case "m4a", "m4b", "alac" -> "audio/mp4";
@@ -168,6 +165,7 @@ public class TrackController {
         @PathVariable String key,
         @PathVariable String format,
         @RequestParam(value = "all", required = false) String all,
+        @RequestParam(value = "expected", required = false) Integer expected,
         HttpServletResponse response
     ) throws IOException {
         Optional<LibraryGroups.Group> found = LibraryGroups.find(library.tracks(), key);
@@ -181,11 +179,18 @@ public class TrackController {
         List<Path> files = new ArrayList<>();
         List<String> names = new ArrayList<>();
         for (LibraryTrack track : selected) {
-            Path path = library.file(track, format);
-            if (path != null && Files.exists(path)) {
+            if (library.fileSize(track, format) > 0) {
+                Path path = library.file(track, format);
                 files.add(path);
                 names.add(path.getFileName().toString());
             }
+        }
+        if (expected != null && expected != files.size()) {
+            response.sendError(
+                HttpServletResponse.SC_CONFLICT,
+                "Files changed. Refresh the library and try again."
+            );
+            return;
         }
         if (files.isEmpty()) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);

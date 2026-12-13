@@ -164,8 +164,9 @@ discarded.
 ### Play and download
 
 The library groups recordings by album (or book). Expand a group to play a track or download exactly
-the format you want; `ZIP · M4A` / `ZIP · MP3` downloads the whole group, and a finished audiobook
-offers `M4B` directly. A played recording opens a player bar at the bottom of the window that keeps
+the format you want. ZIPs contain the best takes available in that format. For example,
+`ZIP · MP3 · 1 of 2` means only one of the two recordings is available as MP3. Play or download
+the current `M4B` directly from the group. The player at the bottom of the window keeps
 playing while you move between Library, Settings and Logs. Recording the same song again never
 merges files: the **best take** is marked and used for ZIPs and audiobooks, the others stay
 available. The search narrows the library by title, artist or album.

@@ -337,7 +337,7 @@ public class LibraryView extends VerticalLayout {
             .setKey("duration");
         grid.addComponentColumn(this::formatCell)
             .setHeader("Download")
-            .setAutoWidth(true)
+            .setWidth("246px")
             .setFlexGrow(0)
             .setResizable(true)
             .setKey("formats");
@@ -379,7 +379,7 @@ public class LibraryView extends VerticalLayout {
             .setResizable(true)
             .setKey("date");
         grid.addComponentColumn(this::actionsCell)
-            .setWidth("180px")
+            .setWidth("224px")
             .setFlexGrow(0)
             .setTextAlign(com.vaadin.flow.component.grid.ColumnTextAlign.END)
             .setKey("actions");
@@ -462,6 +462,9 @@ public class LibraryView extends VerticalLayout {
             badges.add(badge("album", BadgeVariant.CONTRAST));
         }
         if (m4b.isPresent()) {
+            if (m4b.get().incomplete) {
+                badges.add(badge("incomplete", BadgeVariant.WARNING));
+            }
             long books = group
                 .tracks()
                 .stream()
@@ -741,25 +744,37 @@ public class LibraryView extends VerticalLayout {
         return chips;
     }
 
-    private Anchor groupZipChip(LibraryGroups.Group group, String format) {
+    private Component groupZipChip(LibraryGroups.Group group, String format) {
         long size = 0;
         int count = 0;
+        int total = 0;
         for (LibraryTrack track : group.bestTakes()) {
-            if (track.files.containsKey(format)) {
-                size += library.fileSize(track, format);
+            if (track.chapterCount != null) {
+                continue;
+            }
+            total++;
+            long bytes = library.fileSize(track, format);
+            if (bytes > 0) {
+                size += bytes;
                 count++;
             }
         }
+        if (count == 0) {
+            return badge(formatLabel(format) + " unavailable", BadgeVariant.WARNING);
+        }
+        String coverage = count == total ? "" : " · " + count + " of " + total;
         Anchor chip = new Anchor(
-            AppUrls.relative("api/groups/" + group.key() + "/zip/" + format),
-            "ZIP · " + formatLabel(format) + " ↓"
+            AppUrls.relative("api/groups/" + group.key() + "/zip/" + format + "?expected=" + count),
+            "ZIP · " + formatLabel(format) + coverage + " ↓"
         );
         chip.addClassName("format-chip");
         chip.addClassName("zip-chip");
         String hint =
             "Download " +
             count +
-            (count == 1 ? " best take" : " best takes") +
+            " of " +
+            total +
+            (total == 1 ? " best take" : " best takes") +
             " as ZIP · " +
             formatName(format) +
             (size > 0 ? " · " + Fmt.bytes(size) : "");
@@ -834,12 +849,17 @@ public class LibraryView extends VerticalLayout {
     }
 
     /** One format chip doubles as the download link for exactly that file. */
-    private Anchor downloadChip(LibraryTrack track, String format) {
+    private Component downloadChip(LibraryTrack track, String format) {
+        long size = library.fileSize(track, format);
+        if (size == 0) {
+            return badge(formatLabel(format) + " unavailable", BadgeVariant.WARNING);
+        }
         Anchor chip = new Anchor(fileUrl(track, format, true), formatLabel(format) + " ↓");
         chip.addClassName("format-chip");
         chip.getElement().setAttribute("download", track.files.get(format));
-        chip.getElement().setAttribute("title", downloadHint(track, format));
-        chip.getElement().setAttribute("aria-label", downloadHint(track, format));
+        String hint = "Download " + formatName(format) + " · " + Fmt.bytes(size);
+        chip.getElement().setAttribute("title", hint);
+        chip.getElement().setAttribute("aria-label", hint);
         return chip;
     }
 
@@ -847,11 +867,6 @@ public class LibraryView extends VerticalLayout {
         return AppUrls.relative(
             "api/tracks/" + track.id + "/file/" + format + (download ? "?download=1" : "")
         );
-    }
-
-    private String downloadHint(LibraryTrack track, String format) {
-        long size = library.fileSize(track, format);
-        return "Download " + formatName(format) + (size > 0 ? " · " + Fmt.bytes(size) : "");
     }
 
     private static String formatLabel(String format) {
@@ -891,13 +906,21 @@ public class LibraryView extends VerticalLayout {
     }
 
     private Optional<Button> playAction(LibraryTrack track) {
-        String format = preferredFormat(track);
-        if (format == null || !"ready".equals(track.status)) {
+        if (!"ready".equals(track.status)) {
+            return Optional.empty();
+        }
+        List<String> urls = new ArrayList<>();
+        for (String format : FORMAT_ORDER) {
+            if (library.fileSize(track, format) > 0) {
+                urls.add(fileUrl(track, format, false));
+            }
+        }
+        if (urls.isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(
             AudioPlayer.playButton(
-                fileUrl(track, format, false),
+                urls,
                 isBlank(track.title) ? track.displayName() : track.title,
                 isBlank(track.artist) ? track.album : track.artist
             )
@@ -914,6 +937,7 @@ public class LibraryView extends VerticalLayout {
         actions.setSpacing(false);
         if (row.groupRow()) {
             LibraryGroups.Group group = row.group();
+            group.m4b().flatMap(this::playAction).ifPresent(actions::add);
             Optional<AudiobookJobs.Job> job = audiobookJobs.latest(group.key());
             boolean active = job.filter(AudiobookJobs.Job::active).isPresent();
             if (active) {
@@ -1112,15 +1136,6 @@ public class LibraryView extends VerticalLayout {
                 Notification.Position.MIDDLE
             ).addThemeVariants(NotificationVariant.LUMO_ERROR);
         }
-    }
-
-    private String preferredFormat(LibraryTrack track) {
-        for (String format : FORMAT_ORDER) {
-            if (track.files.containsKey(format)) {
-                return format;
-            }
-        }
-        return null;
     }
 
     private void refresh(boolean force) {

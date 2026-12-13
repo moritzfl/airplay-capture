@@ -26,8 +26,6 @@ import de.moritzf.airplaycapture.media.ChapterCatalog;
 import de.moritzf.airplaycapture.media.ChapterSplitter;
 import de.moritzf.airplaycapture.recording.AudiobookCreator;
 import de.moritzf.airplaycapture.recording.AudiobookJobs;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -746,8 +744,7 @@ public final class AudiobookDialog extends Dialog {
 
     private boolean hasSource(LibraryTrack track) {
         for (String format : SOURCE_FORMATS) {
-            Path path = library.file(track, format);
-            if (path != null && Files.exists(path)) {
+            if (library.fileSize(track, format) > 0) {
                 return true;
             }
         }

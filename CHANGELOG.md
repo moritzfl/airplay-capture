@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Automatic assembly keeps the originals when the book is incomplete.
 - Edition search uses the edited title and author. Changing the chapter plan stops preview
   playback, and a full conversion queue leaves the preview available for retry.
+- The current audiobook can be played from its group. Playback tries other available formats
+  and offers a download when the browser cannot play a file.
+- ZIP links show how many recordings are included when a format is missing. If the count
+  changes before download, the library must be refreshed.
 
 ## [2.0.5] - 2026-11-29
 

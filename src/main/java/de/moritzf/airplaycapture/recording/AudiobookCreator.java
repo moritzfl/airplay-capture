@@ -1036,9 +1036,8 @@ public final class AudiobookCreator {
         for (Source source : sources) {
             if (
                 library.find(source.track().id).orElse(null) != source.track() ||
-                !Files.isRegularFile(source.path()) ||
-                !Files.isReadable(source.path()) ||
-                Files.size(source.path()) == 0
+                library.fileSize(source.track(), source.format()) == 0 ||
+                !source.path().equals(library.file(source.track(), source.format()))
             ) {
                 throw missingSource(source.track());
             }
@@ -1059,15 +1058,9 @@ public final class AudiobookCreator {
             String format = null;
             Path path = null;
             for (String candidate : SOURCE_FORMATS) {
-                Path file = library.file(track, candidate);
-                if (
-                    file != null &&
-                    Files.isRegularFile(file) &&
-                    Files.isReadable(file) &&
-                    Files.size(file) > 0
-                ) {
+                if (library.fileSize(track, candidate) > 0) {
                     format = candidate;
-                    path = file;
+                    path = library.file(track, candidate);
                     break;
                 }
             }

@@ -893,6 +893,11 @@ body.player-open vaadin-notification-container {
     text-overflow: ellipsis;
 }
 
+.player-formats a {
+    color: var(--lumo-body-text-color);
+    text-decoration: underline;
+}
+
 .player-audio {
     flex: 1;
     min-width: 0;
@@ -1232,7 +1237,6 @@ body.player-open vaadin-notification-container {
 }
 
 .grid-actions {
-    flex-wrap: nowrap;
     justify-content: flex-end;
 }
 

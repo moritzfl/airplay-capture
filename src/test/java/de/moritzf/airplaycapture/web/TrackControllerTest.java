@@ -1,6 +1,7 @@
 package de.moritzf.airplaycapture.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -10,10 +11,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import de.moritzf.airplaycapture.AppDirs;
 import de.moritzf.airplaycapture.Settings;
 import de.moritzf.airplaycapture.library.Library;
+import de.moritzf.airplaycapture.library.LibraryGroups;
 import de.moritzf.airplaycapture.library.LibraryTrack;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -62,6 +66,44 @@ class TrackControllerTest {
             mvc.perform(delete("/api/tracks/test")).andReturn().getResponse().getStatus()
         );
         assertEquals(200, mvc.perform(get(URL)).andReturn().getResponse().getStatus());
+    }
+
+    @Test
+    void zipHonorsTheDisplayedCountAndSkipsMissingOrEmptyFiles(
+        @TempDir Path folder
+    ) throws Exception {
+        Library library = new Library(new AppDirs(folder), new Settings());
+        for (String id : new String[] { "first", "second", "third" }) {
+            LibraryTrack track = new LibraryTrack();
+            track.id = id;
+            track.title = id;
+            track.album = "Book";
+            track.artist = "Writer";
+            track.files.put("mp3", id + ".mp3");
+            library.add(track);
+        }
+        Path first = Files.writeString(library.libraryDir().resolve("first.mp3"), "one");
+        Files.createFile(library.libraryDir().resolve("second.mp3"));
+        var group = LibraryGroups.groups(library.tracks()).getFirst();
+        assertEquals(3, group.bestTakes().size());
+        String url = "/api/groups/" + group.key() + "/zip/mp3";
+        MockMvc client = MockMvcBuilders.standaloneSetup(
+            new TrackController(library, null)
+        ).build();
+        var partial = client.perform(get(url).param("expected", "1")).andReturn().getResponse();
+        assertEquals(200, partial.getStatus());
+        try (
+            var zip = new ZipInputStream(new ByteArrayInputStream(partial.getContentAsByteArray()))
+        ) {
+            assertEquals("first.mp3", zip.getNextEntry().getName());
+            assertNull(zip.getNextEntry());
+        }
+        Files.delete(first);
+        assertEquals(
+            409,
+            client.perform(get(url).param("expected", "1")).andReturn().getResponse().getStatus()
+        );
+        assertEquals(404, client.perform(get(url)).andReturn().getResponse().getStatus());
     }
 
     @Test

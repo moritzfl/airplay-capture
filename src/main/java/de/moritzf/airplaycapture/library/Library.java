@@ -107,15 +107,14 @@ public final class Library {
         return child(libraryDir(), name);
     }
 
-    /** Size of one exported format; 0 when the file is missing. */
+    /** Size of one downloadable format; 0 for missing or unreadable files. */
     public synchronized long fileSize(LibraryTrack track, String format) {
-        Path path = file(track, format);
-        if (path == null) {
-            return 0;
-        }
         try {
-            return Files.size(path);
-        } catch (IOException e) {
+            Path path = file(track, format);
+            return path != null && Files.isRegularFile(path) && Files.isReadable(path)
+                ? Files.size(path)
+                : 0;
+        } catch (IOException | IllegalArgumentException e) {
             return 0;
         }
     }
