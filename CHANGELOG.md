@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Synology packages use Synology Docker Bridge 0.5.0. The bridge proxy runs without root
+  privileges and applies stricter DSM privilege checks. Changing the recordings folder now
+  recovers from interrupted moves, and upgrades keep the app's saved port and recordings folder.
+
 ## [2.0.6] - 2026-12-13
 
 ### Changed

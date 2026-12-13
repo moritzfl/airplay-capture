@@ -107,7 +107,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: moritzfl/synology-docker-bridge
-          ref: 10315b2e6853fe94707098d40ab502f3db35e1ad # 0.4.2
+          ref: 3b4e19ae87a31bad5306509d972b45190843996c # 0.5.0
           path: synology-docker-bridge
           persist-credentials: false
 
