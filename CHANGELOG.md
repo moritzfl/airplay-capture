@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Recordings that start late after a storage error are kept and marked incomplete. Interrupted
   writes preserve the raw capture for recovery. The library shows failed exports even when
   another format or the raw CAF is available.
+- Settings keep unsaved edits after a failed write and distinguish it from a receiver restart
+  failure. Disabled audiobook thresholds no longer block saving.
 
 ## [2.0.5] - 2026-11-29
 

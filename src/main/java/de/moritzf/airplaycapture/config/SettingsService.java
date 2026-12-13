@@ -49,7 +49,9 @@ public class SettingsService {
         return settings.copy();
     }
 
-    public synchronized Settings apply(Settings incoming) throws IOException {
+    public record SavedSettings(Settings settings, String restartError) {}
+
+    public synchronized SavedSettings apply(Settings incoming) throws IOException {
         Settings next = incoming.copy();
         // These paths belong to the installation, not the web UI.
         next.ffmpegPath = settings.ffmpegPath;
@@ -78,12 +80,12 @@ public class SettingsService {
             Log.info("app", "restarting receiver for new name/port/interface");
             try {
                 raopServer.restart();
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 Log.error("app", "cannot restart receiver: " + e.getMessage());
                 ui.lastError = "receiver restart failed: " + e.getMessage();
-                throw e;
+                return new SavedSettings(settings.copy(), ui.lastError);
             }
         }
-        return settings.copy();
+        return new SavedSettings(settings.copy(), null);
     }
 }

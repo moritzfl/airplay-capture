@@ -30,12 +30,14 @@ import com.vaadin.flow.router.BeforeLeaveObserver;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.shared.Registration;
+import de.moritzf.airplaycapture.Log;
 import de.moritzf.airplaycapture.Settings;
 import de.moritzf.airplaycapture.UiState;
 import de.moritzf.airplaycapture.config.SettingsService;
 import de.moritzf.airplaycapture.library.Library;
 import de.moritzf.airplaycapture.util.NetworkTools;
 import de.moritzf.airplaycapture.util.UpdateChecker;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -579,12 +581,10 @@ public class SettingsView extends VerticalLayout implements BeforeLeaveObserver 
             audiobookGenres,
             audiobookLookupContact
         )) {
-            field.setValueChangeMode(ValueChangeMode.LAZY);
-            field.setValueChangeTimeout(250);
+            field.setValueChangeMode(ValueChangeMode.EAGER);
         }
         for (IntegerField field : numberFields()) {
-            field.setValueChangeMode(ValueChangeMode.LAZY);
-            field.setValueChangeTimeout(250);
+            field.setValueChangeMode(ValueChangeMode.EAGER);
         }
     }
 
@@ -800,7 +800,7 @@ public class SettingsView extends VerticalLayout implements BeforeLeaveObserver 
         }
         saveBar.addClassName(kind);
         saveState.setText(text);
-        boolean editable = !"saved".equals(kind);
+        boolean editable = dirty;
         save.setVisible(editable);
         discard.setVisible(editable);
         save.setEnabled(dirty);
@@ -808,7 +808,9 @@ public class SettingsView extends VerticalLayout implements BeforeLeaveObserver 
     }
 
     private boolean hasEmptyNumber() {
-        return numberFields().stream().anyMatch(IntegerField::isEmpty);
+        return numberFields()
+            .stream()
+            .anyMatch(field -> field.isEnabled() && field.isEmpty());
     }
 
     /** Options that have no effect right now are disabled, so it is clear what they belong to. */
@@ -890,7 +892,7 @@ public class SettingsView extends VerticalLayout implements BeforeLeaveObserver 
     }
 
     private static int number(IntegerField field, int fallback) {
-        return field.getValue() == null ? fallback : field.getValue();
+        return !field.isEnabled() || field.getValue() == null ? fallback : field.getValue();
     }
 
     private static int choice(ComboBox<Integer> box, int fallback) {
@@ -923,6 +925,9 @@ public class SettingsView extends VerticalLayout implements BeforeLeaveObserver 
             invalid.add(interfaceAddress);
         }
         for (IntegerField field : numberFields()) {
+            if (!field.isEnabled()) {
+                continue;
+            }
             Integer value = field.getValue();
             if (value == null || value < field.getMin() || value > field.getMax()) {
                 field.setErrorMessage(
@@ -956,13 +961,19 @@ public class SettingsView extends VerticalLayout implements BeforeLeaveObserver 
             showBar("error", "Not saved · check the highlighted fields");
             return;
         }
+        SettingsService.SavedSettings saved;
         try {
-            load(settingsService.apply(collect()));
+            saved = settingsService.apply(collect());
+        } catch (IOException e) {
+            showBar("error", "Not saved. Check free space and write permissions, then try again.");
+            Log.error("settings", "Cannot save settings", e);
+            return;
+        }
+        load(saved.settings());
+        if (saved.restartError() == null) {
             showBar("saved", "Settings saved");
-        } catch (Exception e) {
-            // The values are stored; only applying them to the running receiver failed.
-            load(settingsService.current());
-            showBar("error", "Saved, but the receiver could not restart: " + e.getMessage());
+        } else {
+            showBar("error", "Settings saved, but " + saved.restartError());
         }
     }
 
