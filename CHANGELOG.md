@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Recordings that start late after a storage error are kept and marked incomplete. Interrupted
+  writes preserve the raw capture for recovery. The library shows failed exports even when
+  another format or the raw CAF is available.
+
 ## [2.0.5] - 2026-11-29
 
 ### Changed

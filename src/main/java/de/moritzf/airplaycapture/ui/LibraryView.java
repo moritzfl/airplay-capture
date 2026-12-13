@@ -677,11 +677,13 @@ public class LibraryView extends VerticalLayout {
                 .getElement()
                 .setAttribute(
                     "title",
-                    "Playback stopped after " +
-                        Fmt.duration(track.durationMs) +
-                        " of " +
-                        Fmt.duration(track.expectedDurationMs) +
-                        ". The file exists but is shortened."
+                    track.expectedDurationMs <= 0 || !isBlank(track.error)
+                        ? "Some audio could not be recorded."
+                        : "Playback stopped after " +
+                              Fmt.duration(track.durationMs) +
+                              " of " +
+                              Fmt.duration(track.expectedDurationMs) +
+                              ". The file exists but is shortened."
                 );
             badges.add(incomplete);
         }
@@ -695,7 +697,7 @@ public class LibraryView extends VerticalLayout {
             }
             badges.add(status);
         }
-        if ("error".equals(track.status) && track.error != null && !track.error.isBlank()) {
+        if (!isBlank(track.error)) {
             Span error = new Span(track.error);
             error.addClassName("grid-error");
             error.getElement().setAttribute("title", track.error);
@@ -1503,6 +1505,8 @@ public class LibraryView extends VerticalLayout {
             .append(track.id)
             .append('|')
             .append(track.status)
+            .append('|')
+            .append(track.error)
             .append('|')
             .append(track.sizeBytes)
             .append('|')

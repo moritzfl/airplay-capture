@@ -427,7 +427,7 @@ public final class RecordingManager {
             return true;
         } catch (IOException | RuntimeException e) {
             Log.error("recorder", "cannot create recording file: " + e.getMessage());
-            draft.failed = true;
+            draft.missedStart = true;
             return false;
         }
     }
@@ -471,13 +471,13 @@ public final class RecordingManager {
         ui.receiving = false;
         publishNow(null);
         ui.changed();
-        if (draft.frames == 0 || draft.failed) {
+        if (draft.frames == 0 && !draft.failed && !draft.missedStart) {
             deleteQuietly(draft.caf);
             Log.info("recorder", "discarded empty recording (" + reason + ")");
             return;
         }
         long durationMs = draft.recordedMillis();
-        if (durationMs < settings.minTrackSeconds * 1000L) {
+        if (!draft.failed && !draft.missedStart && durationMs < settings.minTrackSeconds * 1000L) {
             deleteQuietly(draft.caf);
             Log.info(
                 "recorder",
@@ -501,7 +501,8 @@ public final class RecordingManager {
         track.year = draft.year;
         track.durationMs = durationMs;
         track.expectedDurationMs = draft.durationHintMs;
-        track.incomplete = isIncomplete(durationMs, draft.durationHintMs);
+        track.incomplete =
+            draft.missedStart || draft.failed || isIncomplete(durationMs, draft.durationHintMs);
         track.recordedAtEpochMs = draft.started ? draft.startedAt : System.currentTimeMillis();
         track.source = clientIp;
         track.gaps = draft.gaps;
@@ -512,6 +513,23 @@ public final class RecordingManager {
         track.mediaKind = draft.mediaKind;
         track.status = "processing";
         track.baseName = library.uniqueBaseName(sanitize(suggestName(draft)));
+        if (draft.failed || draft.writer == null) {
+            // A failed write or close can leave a damaged CAF. Never export or unlink it.
+            track.status = "error";
+            track.error =
+                draft.writer == null
+                    ? "Could not start recording. Check free space and write permissions."
+                    : "Recording interrupted. Check tmp/" +
+                      draft.caf.getFileName() +
+                      " for recoverable audio.";
+            library.add(track);
+            Log.error("recorder", track.error);
+            ui.changed();
+            return;
+        }
+        if (draft.missedStart) {
+            track.error = "Recording started late after a storage error.";
+        }
         if (track.incomplete) {
             Log.warn(
                 "recorder",
@@ -601,10 +619,11 @@ public final class RecordingManager {
                 track.trackNumber,
                 track.year
             );
-            Transcoder.Result result =
-                settings.formats.isEmpty() || !transcoder.available()
-                    ? new Transcoder.Result(new LinkedHashMap<>(), "no output format available")
-                    : transcoder.export(caf, effectiveCover, tags, track.baseName, libraryDir);
+            Transcoder.Result result = settings.formats.isEmpty()
+                ? new Transcoder.Result(Map.of(), "No output formats selected.")
+                : !transcoder.available()
+                  ? new Transcoder.Result(Map.of(), "ffmpeg unavailable. Check Settings.")
+                  : transcoder.export(caf, effectiveCover, tags, track.baseName, libraryDir);
 
             Map<String, String> files = new LinkedHashMap<>(result.files());
             boolean keepForAutoBook = track.bookId != null;
@@ -626,7 +645,14 @@ public final class RecordingManager {
                 track.files = files;
                 track.sizeBytes = size;
                 track.status = files.isEmpty() ? "error" : "ready";
-                track.error = result.error();
+                if (!isBlank(result.error())) {
+                    String warning =
+                        files.containsKey("caf") && result.files().isEmpty()
+                            ? "Only the raw CAF was saved. "
+                            : "Export failed for one or more formats. ";
+                    track.error =
+                        (isBlank(track.error) ? "" : track.error + " ") + warning + result.error();
+                }
                 library.save();
             }
             if (!keepForAutoBook && !files.isEmpty() && !files.containsKey("caf")) {
@@ -1376,6 +1402,7 @@ public final class RecordingManager {
         int recoveredGaps;
         long maxRecoveryMs;
         boolean started;
+        boolean missedStart;
         boolean failed;
         Integer mediaKind;
 
