@@ -12,7 +12,7 @@ RUN ./gradlew --no-daemon --version > /dev/null
 COPY src src
 RUN ./gradlew --no-daemon bootJar -x test && cp build/libs/*.jar /src/app.jar
 
-FROM eclipse-temurin:25-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
