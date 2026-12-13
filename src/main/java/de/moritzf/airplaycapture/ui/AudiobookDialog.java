@@ -44,7 +44,13 @@ public final class AudiobookDialog extends Dialog {
         document.getElementById('app-audio')?.pause();
         audio.parentElement.classList.add('open');
         audio.src = this.dataset.src;
-        audio.play();
+        const status = audio.nextElementSibling;
+        status.textContent = '';
+        const failed = () => {
+            if (audio.hasAttribute('src')) status.textContent = 'Cannot play this chapter. Try a new preview.';
+        };
+        audio.onerror = failed;
+        audio.play().catch(error => { if (error.name !== 'AbortError') failed(); });
     }
     """;
 
@@ -76,7 +82,6 @@ public final class AudiobookDialog extends Dialog {
     private int previewToken;
     private int catalogToken;
     private ChapterCatalog.Result selectedCatalog;
-    private boolean submitted;
 
     public AudiobookDialog(
         Library library,
@@ -129,9 +134,8 @@ public final class AudiobookDialog extends Dialog {
         getHeader().getElement().getStyle().set("align-items", "center");
         getHeader().getElement().getStyle().set("gap", "8px");
         addDetachListener(event -> {
-            if (!submitted) {
-                creator.discard(previewId);
-            }
+            previewToken++;
+            creator.discard(previewId);
         });
 
         title.setRequiredIndicatorVisible(true);
@@ -366,7 +370,9 @@ public final class AudiobookDialog extends Dialog {
         audio.setAttribute("aria-label", "Chapter preview player");
         previewAudioSlot.addClassName("preview-audio");
         previewAudioSlot.getElement().appendChild(audio);
-        previewAudioSlot.setVisible(false);
+        Span playbackError = new Span();
+        playbackError.getElement().setAttribute("role", "status");
+        previewAudioSlot.add(playbackError);
 
         HorizontalLayout controls = new HorizontalLayout(previewButton, previewProgress);
         controls.setAlignItems(
@@ -504,19 +510,21 @@ public final class AudiobookDialog extends Dialog {
                 note +
                 " · Sample plays the start and end, Full plays the whole chapter."
         );
-        previewAudioSlot.setVisible(true);
-        previewAudioSlot
-            .getElement()
-            .executeJs(
-                "this.classList.remove('open'); const audio = this.querySelector('audio');" +
-                    " audio.pause(); audio.removeAttribute('src');"
-            );
         chapterList.getElement().executeJs("this.scrollIntoView({block:'nearest'})");
     }
 
     private void invalidatePreview() {
         previewToken++;
         if (previewId != null) {
+            previewAudioSlot.getElement().executeJs(
+                """
+                const audio = this.querySelector('audio');
+                audio.pause();
+                audio.removeAttribute('src');
+                audio.load();
+                this.classList.remove('open');
+                """
+            );
             creator.discard(previewId);
             previewId = null;
         }
@@ -524,7 +532,6 @@ public final class AudiobookDialog extends Dialog {
         previewState.setText("");
         previewButton.setEnabled(true);
         previewProgress.setVisible(false);
-        previewAudioSlot.setVisible(false);
     }
 
     private AudiobookCreator.Request request(Set<LibraryTrack> selected) {
@@ -575,15 +582,10 @@ public final class AudiobookDialog extends Dialog {
     }
 
     private void openPicker() {
-        String currentTitle = isBlank(group.title()) ? title.getValue() : group.title();
-        String currentAuthor =
-            isBlank(group.artist()) || "Various artists".equals(group.artist())
-                ? author.getValue()
-                : group.artist();
         CatalogPickerDialog picker = new CatalogPickerDialog(
             creator,
-            currentTitle,
-            currentAuthor,
+            title.getValue().trim(),
+            author.getValue().trim(),
             selectedDurationMs(),
             this::applyEdition
         );
@@ -718,14 +720,10 @@ public final class AudiobookDialog extends Dialog {
             return;
         }
         AudiobookCreator.Request request = request(selected);
-        submitted = true;
         String preview = previewId;
-        previewId = null;
-        AudiobookJobs.Job job = jobs.enqueue(
-            group.key(),
-            request.title(),
-            request.author(),
-            progress ->
+        AudiobookJobs.Job job;
+        try {
+            job = jobs.enqueue(group.key(), request.title(), request.author(), progress ->
                 preview != null
                     ? creator.convert(
                           preview,
@@ -735,7 +733,13 @@ public final class AudiobookDialog extends Dialog {
                           progress
                       )
                     : creator.convert(request, progress)
-        );
+            );
+        } catch (IllegalStateException e) {
+            Notification.show(e.getMessage(), 5000, Notification.Position.MIDDLE);
+            return;
+        }
+        // Only an admitted job takes ownership of the checked chapter plan.
+        previewId = null;
         close();
         onSubmitted.accept(job);
     }

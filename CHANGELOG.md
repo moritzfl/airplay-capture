@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Failed deletions stay in the library for retry, and group deletions report partial results.
 - Audiobook creation stops and names a missing source instead of silently omitting a chapter.
   Automatic assembly keeps the originals when the book is incomplete.
+- Edition search uses the edited title and author. Changing the chapter plan stops preview
+  playback, and a full conversion queue leaves the preview available for retry.
 
 ## [2.0.5] - 2026-11-29
 
