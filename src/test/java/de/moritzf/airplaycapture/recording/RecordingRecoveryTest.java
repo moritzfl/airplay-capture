@@ -18,6 +18,59 @@ import org.junit.jupiter.api.io.TempDir;
 class RecordingRecoveryTest {
 
     @Test
+    void missingRawChapterStopsAutomaticAssemblyBeforeCleanup(@TempDir Path data) throws Exception {
+        AppDirs dirs = new AppDirs(data);
+        dirs.createDirectories();
+        Settings settings = new Settings();
+        settings.metadataEnrichmentEnabled = false;
+        settings.audiobookAutoAssemble = true;
+        settings.audiobookKeepChapters = false;
+        settings.audiobookLookupEnabled = false;
+        settings.audiobookLookupMusicBrainz = false;
+        settings.audiobookCatalogChapters = false;
+        settings.minTrackSeconds = 0;
+        settings.formats.clear();
+        Library library = new Library(dirs, settings);
+        var recorder = new RecordingManager(
+            dirs,
+            library,
+            new Transcoder(settings),
+            new UiState(),
+            settings
+        );
+        var config = new AlacConfig(352, 0, 16, 40, 10, 14, 2, 255, 0, 0, 44100);
+        byte[] frame = CafWriter.silentFrame(config);
+        try {
+            recorder.onStreamConfigured(config);
+            for (int i = 1; i <= 2; i++) {
+                recorder.onMetadata(
+                    new TrackMetadata("Part " + i, "Author", "Book", "Audiobook", i, null, 8)
+                );
+                recorder.onAudio(0, frame, 0, frame.length, 352);
+                recorder.onFlush();
+            }
+            var missing = library
+                .tracks()
+                .stream()
+                .filter(t -> t.trackNumber == 2)
+                .findFirst()
+                .orElseThrow();
+            Files.delete(dirs.tmpDir().resolve(missing.id + ".caf"));
+        } finally {
+            recorder.shutdown();
+        }
+        var saved = new Library(dirs, settings).tracks();
+        assertEquals(2, saved.size());
+        var first = saved
+            .stream()
+            .filter(t -> t.trackNumber == 1)
+            .findFirst()
+            .orElseThrow();
+        assertTrue(first.error.contains("Part 2"), first.error);
+        assertTrue(Files.isRegularFile(dirs.tmpDir().resolve(first.id + ".caf")));
+    }
+
+    @Test
     void retainsAudioAfterATemporaryOpenFailure(@TempDir Path data) throws Exception {
         AppDirs dirs = new AppDirs(data);
         dirs.createDirectories();

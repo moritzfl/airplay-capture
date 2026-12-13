@@ -2,6 +2,8 @@ package de.moritzf.airplaycapture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -11,6 +13,7 @@ import de.moritzf.airplaycapture.library.LibraryTrack;
 import de.moritzf.airplaycapture.media.ChapterCatalog;
 import de.moritzf.airplaycapture.recording.AudiobookCreator;
 import de.moritzf.airplaycapture.recording.AudiobookJobs;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -37,6 +40,38 @@ class AudiobookCreatorTest {
     @AfterEach
     void closeJobs() {
         opened.forEach(AudiobookJobs::close);
+    }
+
+    @Test
+    void missingSelectedSourceFailsBothQueuedAndPreviewedBuilds() throws Exception {
+        assumeTrue(TestMedia.ffmpegAvailable(), "ffmpeg required");
+        AppDirs dirs = new AppDirs(temp.resolve("data"));
+        dirs.createDirectories();
+        Settings settings = new Settings();
+        Library library = new Library(dirs, settings);
+        var first = track("one", "First", 2, library.libraryDir());
+        var second = track("two", "Second", 2, library.libraryDir());
+        library.add(first);
+        library.add(second);
+        var creator = new AudiobookCreator(dirs, library, new UiState(), settings);
+        var request = new AudiobookCreator.Request(
+            "group",
+            "Book",
+            "Author",
+            List.of(first, second),
+            false,
+            96
+        );
+        var preview = creator.analyze(request);
+        Files.delete(library.file(second, "m4a"));
+        IOException error = assertThrows(IOException.class, () -> creator.convert(request, null));
+        assertTrue(error.getMessage().contains("Second"));
+        assertThrows(IOException.class, () ->
+            creator.convert(preview.id(), "Book", "Author", 96, null)
+        );
+        assertEquals(2, library.tracks().size());
+        assertNull(first.bookId);
+        assertNull(second.bookId);
     }
 
     @Test

@@ -505,10 +505,8 @@ public final class AudiobookCreator {
         String id = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         Path work = Files.createTempDirectory(dirs.tmpDir(), "book-preview-");
         try {
-            List<Source> sources = selectSources(tracks);
-            if (sources.isEmpty()) {
-                throw new IOException("no playable source file found");
-            }
+            List<Source> originals = selectSources(tracks);
+            List<Source> sources = originals;
             if (sources.stream().map(Source::format).distinct().count() > 1) {
                 report(progress, "Normalising " + sources.size() + " recordings", 0.10);
                 sources = normalize(sources, work);
@@ -629,7 +627,7 @@ public final class AudiobookCreator {
             return new Analysis(
                 id,
                 work,
-                tracks,
+                originals,
                 timed ? combined : null,
                 chapters,
                 startMs,
@@ -761,6 +759,8 @@ public final class AudiobookCreator {
         String bookTitle = blank(title) ? "Untitled audiobook" : title.trim();
         String bookAuthor = author == null ? "" : author.trim();
 
+        // A preview or queued job may outlive its source recordings, even if a cached mix exists.
+        checkSources(analysis.originals);
         long duration = analysis.totalMs();
         int chapterCount = analysis.chapters.size();
         Path cover = cover(analysis.tracks);
@@ -824,6 +824,13 @@ public final class AudiobookCreator {
             );
         }
 
+        try {
+            checkSources(analysis.originals);
+        } catch (IOException e) {
+            Files.deleteIfExists(output);
+            throw e;
+        }
+
         // A rebuild joins the existing book instead of splitting it into a second group; the new
         // file becomes the current download and the old one stays as an earlier version.
         String bookId = analysis.tracks
@@ -878,7 +885,11 @@ public final class AudiobookCreator {
             track.bookId = bookId;
             track.audiobookChapter = true;
         }
-        library.add(book);
+        if (!library.add(book)) {
+            throw new IOException(
+                "Audiobook written, but the library index could not be saved. Check storage and permissions."
+            );
+        }
         Log.info(
             "audiobook",
             "manual audiobook ready: " +
@@ -1021,22 +1032,49 @@ public final class AudiobookCreator {
         }
     }
 
-    private List<Source> selectSources(List<LibraryTrack> tracks) {
+    private void checkSources(List<Source> sources) throws IOException {
+        for (Source source : sources) {
+            if (
+                library.find(source.track().id).orElse(null) != source.track() ||
+                !Files.isRegularFile(source.path()) ||
+                !Files.isReadable(source.path()) ||
+                Files.size(source.path()) == 0
+            ) {
+                throw missingSource(source.track());
+            }
+        }
+    }
+
+    private static IOException missingSource(LibraryTrack track) {
+        return new IOException(
+            "Recording unavailable: " +
+                track.displayName() +
+                ". Restore it or change the selection."
+        );
+    }
+
+    private List<Source> selectSources(List<LibraryTrack> tracks) throws IOException {
         List<Source> sources = new ArrayList<>();
         for (LibraryTrack track : tracks) {
             String format = null;
             Path path = null;
             for (String candidate : SOURCE_FORMATS) {
                 Path file = library.file(track, candidate);
-                if (file != null && Files.exists(file)) {
+                if (
+                    file != null &&
+                    Files.isRegularFile(file) &&
+                    Files.isReadable(file) &&
+                    Files.size(file) > 0
+                ) {
                     format = candidate;
                     path = file;
                     break;
                 }
             }
-            if (path != null) {
-                sources.add(new Source(track, path, format));
+            if (path == null || library.find(track.id).orElse(null) != track) {
+                throw missingSource(track);
             }
+            sources.add(new Source(track, path, format));
         }
         return sources;
     }
@@ -1164,6 +1202,7 @@ public final class AudiobookCreator {
 
         final String id;
         final Path work;
+        final List<Source> originals;
         final List<LibraryTrack> tracks;
         final Path timeline;
         final List<PlannedChapter> chapters;
@@ -1175,7 +1214,7 @@ public final class AudiobookCreator {
         Analysis(
             String id,
             Path work,
-            List<LibraryTrack> tracks,
+            List<Source> originals,
             Path timeline,
             List<PlannedChapter> chapters,
             long startMs,
@@ -1184,7 +1223,8 @@ public final class AudiobookCreator {
         ) {
             this.id = id;
             this.work = work;
-            this.tracks = tracks;
+            this.originals = originals;
+            this.tracks = originals.stream().map(Source::track).toList();
             this.timeline = timeline;
             this.chapters = chapters;
             this.startMs = startMs;

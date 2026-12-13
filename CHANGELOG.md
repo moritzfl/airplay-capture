@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   failure. Disabled audiobook thresholds no longer block saving.
 - An old delete confirmation can no longer remove a rebuilt audiobook with the same filename.
   Failed deletions stay in the library for retry, and group deletions report partial results.
+- Audiobook creation stops and names a missing source instead of silently omitting a chapter.
+  Automatic assembly keeps the originals when the book is incomplete.
 
 ## [2.0.5] - 2026-11-29
 

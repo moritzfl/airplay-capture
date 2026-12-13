@@ -812,23 +812,23 @@ public final class RecordingManager {
 
     private void assembleBook(Book book) {
         List<AudiobookAssembler.Chapter> chapters = new ArrayList<>();
-        List<BookChapter> usable = new ArrayList<>();
-        for (BookChapter chapter : book.chapters) {
-            if (chapter.caf == null || !Files.exists(chapter.caf)) {
-                Log.warn("audiobook", "chapter file missing, skipping: " + chapter.track.title);
-                continue;
+        List<BookChapter> usable = book.chapters;
+        for (BookChapter chapter : usable) {
+            if (
+                chapter.caf == null ||
+                !Files.isRegularFile(chapter.caf) ||
+                !Files.isReadable(chapter.caf) ||
+                library.find(chapter.track.id).isEmpty()
+            ) {
+                bookFailed(book, "Recording unavailable: " + chapter.track.displayName());
+                return;
             }
             String title = isBlank(chapter.track.title)
-                ? "Chapter " + (usable.size() + 1)
+                ? "Chapter " + (chapters.size() + 1)
                 : chapter.track.title;
             chapters.add(
                 new AudiobookAssembler.Chapter(chapter.caf, title, chapter.track.durationMs)
             );
-            usable.add(chapter);
-        }
-        if (chapters.isEmpty()) {
-            Log.warn("audiobook", "no usable chapters for " + describe(book.author, book.title));
-            return;
         }
         long duration = chapters.stream().mapToLong(AudiobookAssembler.Chapter::durationMs).sum();
         Path cover = usable
@@ -888,8 +888,7 @@ public final class RecordingManager {
                 assembler.assemble(chapters, cover, output, bookTitle, bookAuthor);
             }
         } catch (Exception e) {
-            Log.error("audiobook", "cannot assemble " + book.title + ": " + e.getMessage());
-            ui.lastError = "audiobook assembly failed: " + e.getMessage();
+            bookFailed(book, e.getMessage());
             return; // keep the CAFs for diagnosis / a later retry
         } finally {
             if (splitWork != null) {
@@ -957,6 +956,11 @@ public final class RecordingManager {
                 ")"
         );
 
+        if (track.incomplete) {
+            Log.warn("audiobook", "Keeping source files for incomplete audiobook " + bookTitle);
+            ui.changed();
+            return;
+        }
         if (settings.keepRaw) {
             for (BookChapter chapter : usable) {
                 Path target = library.libraryDir().resolve(chapter.track.baseName + ".caf");
@@ -989,6 +993,22 @@ public final class RecordingManager {
                     usable.size() +
                     " chapter files (keepChapters=false)"
             );
+        }
+        ui.changed();
+    }
+
+    private void bookFailed(Book book, String reason) {
+        String message = "Audiobook not created. " + reason + " Remaining chapters were kept.";
+        Log.error("audiobook", message);
+        synchronized (library) {
+            for (BookChapter chapter : book.chapters) {
+                if (library.find(chapter.track.id).isPresent()) {
+                    LibraryTrack track = chapter.track;
+                    track.error = isBlank(track.error) ? message : track.error + " " + message;
+                    library.save();
+                    break;
+                }
+            }
         }
         ui.changed();
     }
