@@ -941,7 +941,11 @@ public final class RecordingManager {
                 Log.warn("audiobook", "cannot copy cover: " + e.getMessage());
             }
         }
-        library.add(track);
+        if (!library.add(track)) {
+            track.error = "Could not save the library index. Chapter files were kept.";
+            ui.changed();
+            return;
+        }
         Log.info(
             "export",
             "audiobook ready: " +
@@ -971,10 +975,20 @@ public final class RecordingManager {
             }
         }
         if (!settings.audiobookKeepChapters) {
+            int removed = 0;
             for (BookChapter chapter : usable) {
-                library.delete(chapter.track);
+                if (library.delete(chapter.track) == Library.Deletion.DELETED) {
+                    removed++;
+                }
             }
-            Log.info("library", "removed " + usable.size() + " chapter files (keepChapters=false)");
+            Log.info(
+                "library",
+                "removed " +
+                    removed +
+                    " of " +
+                    usable.size() +
+                    " chapter files (keepChapters=false)"
+            );
         }
         ui.changed();
     }

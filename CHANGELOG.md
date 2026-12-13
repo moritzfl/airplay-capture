@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another format or the raw CAF is available.
 - Settings keep unsaved edits after a failed write and distinguish it from a receiver restart
   failure. Disabled audiobook thresholds no longer block saving.
+- An old delete confirmation can no longer remove a rebuilt audiobook with the same filename.
+  Failed deletions stay in the library for retry, and group deletions report partial results.
 
 ## [2.0.5] - 2026-11-29
 

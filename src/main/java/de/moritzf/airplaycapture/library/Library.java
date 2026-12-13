@@ -120,36 +120,64 @@ public final class Library {
         }
     }
 
-    public synchronized void add(LibraryTrack track) {
+    public synchronized boolean add(LibraryTrack track) {
         tracks.add(track);
-        save();
+        return save();
     }
 
-    public synchronized void save() {
+    public synchronized boolean save() {
         try {
             Files.createDirectories(dirs.dataDir());
             AtomicFiles.writeString(dirs.libraryFile(), JSON.writeValueAsString(tracks));
+            return true;
         } catch (IOException e) {
             Log.error("library", "cannot save library: " + e.getMessage());
+            return false;
         }
     }
 
-    public synchronized void delete(LibraryTrack track) {
-        tracks.removeIf(t -> t.id.equals(track.id));
-        for (String name : track.files.values()) {
-            deleteQuietly(child(libraryDir(), name));
-        }
-        deleteQuietly(coverFile(track.id, true));
-        deleteQuietly(coverFile(track.id, false));
-        save();
+    public enum Deletion {
+        DELETED,
+        STALE,
+        PROCESSING,
+        FILE_ERROR,
+        INDEX_ERROR,
     }
 
-    private void deleteQuietly(Path path) {
+    public synchronized Deletion delete(LibraryTrack requested) {
+        // A confirmation can outlive the recording. A rebuild may already own the same filename.
+        LibraryTrack track = find(requested.id).orElse(null);
+        if (track == null) {
+            return Deletion.STALE;
+        }
+        if ("processing".equals(track.status)) {
+            return Deletion.PROCESSING;
+        }
         try {
-            Files.deleteIfExists(path);
-        } catch (IOException e) {
-            Log.warn("library", "cannot delete " + path + ": " + e.getMessage());
+            if (!Files.isDirectory(libraryDir())) {
+                throw new IOException("Library directory unavailable");
+            }
+            for (String name : track.files.values()) {
+                Path path = child(libraryDir(), name);
+                if (!Files.notExists(path) && !Files.isRegularFile(path)) {
+                    throw new IOException("Not a regular file: " + name);
+                }
+                Files.deleteIfExists(path);
+            }
+            Files.deleteIfExists(coverFile(track.id, true));
+            Files.deleteIfExists(coverFile(track.id, false));
+        } catch (IOException | IllegalArgumentException e) {
+            Log.warn("library", "cannot delete " + track.displayName() + ": " + e.getMessage());
+            return Deletion.FILE_ERROR;
         }
+        int index = tracks.indexOf(track);
+        tracks.remove(index);
+        if (!save()) {
+            tracks.add(index, track);
+            return Deletion.INDEX_ERROR;
+        }
+        Log.info("library", "deleted " + track.displayName());
+        return Deletion.DELETED;
     }
 
     /** Avoids clobbering an existing recording with the same artist/title. */

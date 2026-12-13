@@ -33,7 +33,6 @@ import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouterLink;
 import com.vaadin.flow.shared.Registration;
-import de.moritzf.airplaycapture.Log;
 import de.moritzf.airplaycapture.UiState;
 import de.moritzf.airplaycapture.config.SettingsService;
 import de.moritzf.airplaycapture.library.Library;
@@ -1042,13 +1041,7 @@ public class LibraryView extends VerticalLayout {
         dialog.setCancelText("Cancel");
         dialog.setConfirmText("Delete");
         dialog.setConfirmButtonTheme("error primary");
-        dialog.addConfirmListener(event -> {
-            library.delete(track);
-            Log.info("library", "deleted " + track.displayName());
-            gridSignature = "";
-            refresh(true);
-            Notification.show("Deleted " + track.displayName());
-        });
+        dialog.addConfirmListener(event -> delete(List.of(track), track.displayName()));
         Dialogs.openDestructive(dialog);
     }
 
@@ -1056,17 +1049,16 @@ public class LibraryView extends VerticalLayout {
         group.m4b().ifPresent(m4b -> {
             ConfirmDialog dialog = new ConfirmDialog();
             dialog.setHeader("Delete audiobook file?");
-            dialog.setText("This removes the .m4b only. Source recordings stay in the library.");
+            dialog.setText(
+                "This removes \"" +
+                    m4b.displayName() +
+                    ".m4b\" only. Source recordings stay in the library."
+            );
             dialog.setCancelable(true);
             dialog.setCancelText("Cancel");
             dialog.setConfirmText("Delete .m4b");
             dialog.setConfirmButtonTheme("error primary");
-            dialog.addConfirmListener(event -> {
-                library.delete(m4b);
-                gridSignature = "";
-                refresh(true);
-                Notification.show("Deleted audiobook file");
-            });
+            dialog.addConfirmListener(event -> delete(List.of(m4b), "audiobook file"));
             Dialogs.openDestructive(dialog);
         });
     }
@@ -1087,15 +1079,39 @@ public class LibraryView extends VerticalLayout {
         dialog.setCancelText("Cancel");
         dialog.setConfirmText("Delete all");
         dialog.setConfirmButtonTheme("error primary");
-        dialog.addConfirmListener(event -> {
-            for (LibraryTrack track : group.tracks()) {
-                library.delete(track);
-            }
-            gridSignature = "";
-            refresh(true);
-            Notification.show("Deleted " + group.title());
-        });
+        dialog.addConfirmListener(event -> delete(group.tracks(), group.title()));
         Dialogs.openDestructive(dialog);
+    }
+
+    private void delete(List<LibraryTrack> tracks, String label) {
+        int deleted = 0;
+        Set<String> problems = new java.util.LinkedHashSet<>();
+        for (LibraryTrack track : tracks) {
+            switch (library.delete(track)) {
+                case DELETED -> deleted++;
+                case STALE -> problems.add("The recording was already removed.");
+                case PROCESSING -> problems.add("Wait for the export to finish.");
+                case FILE_ERROR -> problems.add(
+                    "Could not remove all files. Check storage and permissions, then retry."
+                );
+                case INDEX_ERROR -> problems.add(
+                    "Files removed, but the library index could not be saved. Check storage and retry."
+                );
+            }
+        }
+        refresh(true);
+        state.changed();
+        if (problems.isEmpty()) {
+            Notification.show("Deleted " + label);
+        } else {
+            String count =
+                tracks.size() > 1 ? "Deleted " + deleted + " of " + tracks.size() + ". " : "";
+            Notification.show(
+                count + String.join(" ", problems),
+                8000,
+                Notification.Position.MIDDLE
+            ).addThemeVariants(NotificationVariant.LUMO_ERROR);
+        }
     }
 
     private String preferredFormat(LibraryTrack track) {
